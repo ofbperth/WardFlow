@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Sans_Thai, Space_Grotesk } from "next/font/google";
+import { NavigationRecovery } from "@/components/navigation-recovery";
 import "./globals.css";
 
 const displayFont = Space_Grotesk({
@@ -41,7 +42,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="th" className={`${displayFont.variable} ${bodyFont.variable} h-full`}>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        <NavigationRecovery />
+        {children}
+      </body>
     </html>
   );
 }
