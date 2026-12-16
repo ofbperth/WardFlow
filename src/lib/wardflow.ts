@@ -1475,7 +1475,10 @@ function isRecoverablePatientCoreOptionalSchemaError(error: { message: string } 
   );
 }
 
-async function loadLiveStore(session: SessionContext): Promise<DemoStore> {
+type LiveReadScope = { kind: "ward-overview" } | { kind: "patient-page"; patientId: string };
+const EMPTY_ROWS = { data: [], error: null } as const;
+
+async function loadLiveStore(session: SessionContext, scope?: LiveReadScope): Promise<DemoStore> {
   return measureServerTiming("loadLiveStore", async () => {
     const supabase = await getLiveClient();
     const profileColumns =
@@ -1483,65 +1486,74 @@ async function loadLiveStore(session: SessionContext): Promise<DemoStore> {
         ? "id, name, email, avatar_url, role, ward_assignment, student_code, academic_year, is_active, created_at, updated_at"
         : "id, name, avatar_url, role, ward_assignment, student_code, academic_year, is_active, created_at, updated_at";
 
+    const wardOverview = scope?.kind === "ward-overview";
+    const patientId = scope?.kind === "patient-page" ? scope.patientId : undefined;
+    const scopedWards = scope && !canViewAllWards(session) ? assignedWardIds(session.profile) : null;
+    const noWard = scopedWards?.length === 0;
+
+    const wardsQuery = supabase.from("wards")
+      .select("id, name, location, is_active, created_at, updated_at").order("name", { ascending: true });
+    const patientsQuery = supabase.from("patients").select(wardOverview
+      ? "id, ward_id, bed, hospital_number, admission_number, display_name, age, diagnosis, status, responsible_doctor_id, lifecycle, updated_at"
+      : "*").order("updated_at", { ascending: false });
+    const problemsQuery = supabase.from("problems").select("*").order("sort_order", { ascending: true });
+    const progressQuery = supabase.from("problem_progress_entries")
+      .select(patientId ? "*, problems!inner(patient_id)" : "*").order("date_time", { ascending: false });
+    const tasksQuery = supabase.from("ward_tasks").select(wardOverview
+      ? "id, patient_id, status, priority, due_at, updated_at, patients!inner(ward_id,lifecycle)"
+      : "*").order("updated_at", { ascending: false });
+    const handoversQuery = supabase.from("handover_notes")
+      .select("id, patient_id, note, escalation_instruction, updated_by_id, created_at, updated_at");
+    const taskUpdatesQuery = supabase.from("task_updates").select(patientId
+      ? "id, task_id, note, created_by_id, created_by_name, created_at, ward_tasks!inner(patient_id)"
+      : "id, task_id, note, created_by_id, created_by_name, created_at")
+      .order("created_at", { ascending: false });
+
+    if (scopedWards && !noWard) {
+      wardsQuery.in("id", scopedWards);
+      patientsQuery.in("ward_id", scopedWards);
+      if (wardOverview) tasksQuery.in("patients.ward_id", scopedWards);
+    }
+    if (wardOverview) {
+      patientsQuery.eq("lifecycle", "active");
+      tasksQuery.eq("patients.lifecycle", "active");
+    }
+    if (patientId) {
+      patientsQuery.eq("id", patientId);
+      problemsQuery.eq("patient_id", patientId);
+      progressQuery.eq("problems.patient_id", patientId);
+      tasksQuery.eq("patient_id", patientId);
+      handoversQuery.eq("patient_id", patientId);
+      taskUpdatesQuery.eq("ward_tasks.patient_id", patientId);
+    }
+
     const [
-      wardsResult,
-      profilesResult,
-      patientsResult,
-      problemsResult,
-      problemProgressEntriesResult,
-      tasksResult,
-      handoversResult,
-      activityResult,
-      templatesResult,
-      summariesResult,
-      studentAssignmentsResult,
+      wardsResult, profilesResult, patientsResult, problemsResult, problemProgressEntriesResult,
+      tasksResult, handoversResult, activityResult, templatesResult, summariesResult,
+      studentAssignmentsResult, residentAssignmentsResult, taskUpdatesResult,
     ] = await Promise.all([
-      supabase
-        .from("wards")
-        .select("id, name, location, is_active, created_at, updated_at")
-        .order("name", { ascending: true }),
+      noWard ? EMPTY_ROWS : wardsQuery,
       supabase.from("profiles").select(profileColumns).order("name", { ascending: true }),
-      supabase
-        .from("patients")
-        .select("*")
-        .order("updated_at", { ascending: false }),
-      supabase
-        .from("problems")
-        .select("*")
-        .order("sort_order", { ascending: true }),
-      supabase
-        .from("problem_progress_entries")
-        .select("*")
-        .order("date_time", { ascending: false }),
-      supabase
-        .from("ward_tasks")
-        .select("*")
-        .order("updated_at", { ascending: false }),
-      supabase
-        .from("handover_notes")
-        .select("id, patient_id, note, escalation_instruction, updated_by_id, created_at, updated_at"),
-      supabase
-        .from("activity_logs")
-        .select(
-          "id, patient_id, actor_id, actor_name, action, entity_type, entity_id, before_json, after_json, created_at",
-        )
+      noWard ? EMPTY_ROWS : patientsQuery,
+      wardOverview || noWard ? EMPTY_ROWS : problemsQuery,
+      wardOverview || noWard ? EMPTY_ROWS : progressQuery,
+      noWard ? EMPTY_ROWS : tasksQuery,
+      wardOverview || noWard ? EMPTY_ROWS : handoversQuery,
+      scope ? EMPTY_ROWS : supabase.from("activity_logs")
+        .select("id, patient_id, actor_id, actor_name, action, entity_type, entity_id, before_json, after_json, created_at")
         .order("created_at", { ascending: false }),
-      supabase
-        .from("task_templates")
-        .select("id, title, type, default_priority")
-        .order("title", { ascending: true }),
-      supabase
-        .from("discharge_summaries")
-        .select(
-          "id, patient_id, ward_id, created_by_id, created_by_name, created_at, updated_at, admit_date, discharge_date, length_of_stay, primary_diagnosis, hospital_course, plan, home_medication",
-        )
+      wardOverview || noWard ? EMPTY_ROWS : supabase.from("task_templates")
+        .select("id, title, type, default_priority").order("title", { ascending: true }),
+      scope ? EMPTY_ROWS : supabase.from("discharge_summaries")
+        .select("id, patient_id, ward_id, created_by_id, created_by_name, created_at, updated_at, admit_date, discharge_date, length_of_stay, primary_diagnosis, hospital_course, plan, home_medication")
         .order("created_at", { ascending: false }),
-      supabase
-        .from("student_ward_assignments")
-        .select(
-          "id, student_id, ward_id, assigned_by_user_id, assigned_at, is_active, created_at, updated_at",
-        )
+      scope ? EMPTY_ROWS : supabase.from("student_ward_assignments")
+        .select("id, student_id, ward_id, assigned_by_user_id, assigned_at, is_active, created_at, updated_at")
         .order("assigned_at", { ascending: true }),
+      supabase.from("resident_ward_assignments")
+        .select("id, resident_id, ward_id, assigned_by_user_id, assigned_at, created_at, updated_at")
+        .order("assigned_at", { ascending: true }),
+      wardOverview || noWard ? EMPTY_ROWS : taskUpdatesQuery,
     ]);
 
     ensureNoError(wardsResult, "Failed to load wards");
@@ -1561,16 +1573,7 @@ async function loadLiveStore(session: SessionContext): Promise<DemoStore> {
       ensureNoError(studentAssignmentsResult, "Failed to load student ward assignments");
     }
 
-    const residentAssignmentsResult = await supabase
-      .from("resident_ward_assignments")
-      .select("id, resident_id, ward_id, assigned_by_user_id, assigned_at, created_at, updated_at")
-      .order("assigned_at", { ascending: true });
     ensureNoError(residentAssignmentsResult, "Failed to load resident ward assignments");
-
-    const taskUpdatesResult = await supabase
-      .from("task_updates")
-      .select("id, task_id, note, created_by_id, created_by_name, created_at")
-      .order("created_at", { ascending: false });
     if (taskUpdatesResult.error && !isRecoverableTaskUpdatesReadError(taskUpdatesResult.error)) {
       ensureNoError(taskUpdatesResult, "Failed to load task updates");
     }
@@ -1591,20 +1594,20 @@ async function loadLiveStore(session: SessionContext): Promise<DemoStore> {
     }));
     const profileMap = new Map(profiles.map((profile) => [profile.id, profile]));
     const problemMasters = ((problemsResult.data ?? []) as ProblemRow[]).map(mapProblemRow);
-    const problemProgressEntries = ((problemProgressEntriesResult.data ?? []) as ProblemProgressEntryRow[]).map(
+    const problemProgressEntries = ((problemProgressEntriesResult.data ?? []) as unknown as ProblemProgressEntryRow[]).map(
       (row) => mapProblemProgressEntryRow(row, profileMap),
     );
 
     return {
       wards: ((wardsResult.data ?? []) as WardRow[]).map(mapWardRow),
       profiles,
-      patients: ((patientsResult.data ?? []) as PatientRow[]).map((row) =>
+      patients: ((patientsResult.data ?? []) as unknown as PatientRow[]).map((row) =>
         mapPatientRow(row, profileMap),
       ),
       problemMasters,
       problemProgressEntries,
-      tasks: ((tasksResult.data ?? []) as TaskRow[]).map((row) => mapTaskRow(row, profileMap)),
-      taskUpdates: (((taskUpdatesResult.error ? [] : taskUpdatesResult.data) ?? []) as TaskUpdateRow[]).map(
+      tasks: ((tasksResult.data ?? []) as unknown as TaskRow[]).map((row) => mapTaskRow(row, profileMap)),
+      taskUpdates: (((taskUpdatesResult.error ? [] : taskUpdatesResult.data) ?? []) as unknown as TaskUpdateRow[]).map(
         mapTaskUpdateRow,
       ),
       handovers: ((handoversResult.data ?? []) as HandoverRow[]).map(mapHandoverRow),
@@ -1638,6 +1641,13 @@ const getStoreForSessionCached = cache(
     return loadLiveStore(buildSessionCacheSeed(mode, profileId, role, wardAssignment));
   },
 );
+
+// React's server cache is request-local. Key on the authenticated session,
+// retaining the resident's full assignment list, not a reconstructed seed.
+const loadPatientStoreForRequest = cache((session: SessionContext, patientId: string) =>
+  loadLiveStore(session, { kind: "patient-page", patientId }));
+const loadWardOverviewForRequest = cache((session: SessionContext) =>
+  loadLiveStore(session, { kind: "ward-overview" }));
 
 async function getStoreForSession(session: SessionContext) {
   if (session.mode === "live" && hasLiveSupabase()) {
@@ -1983,7 +1993,9 @@ export async function getWardSummaries(session: SessionContext): Promise<WardSum
 }
 
 export async function getWardOverviewData(session: SessionContext): Promise<WardOverviewData> {
-  const input = await getStoreForSession(session);
+  const input = session.mode === "live" && hasLiveSupabase()
+    ? await loadWardOverviewForRequest(session)
+    : await getStoreForSession(session);
   return { summaries: buildWardSummary(input, session, "active"), profiles: getVisibleProfiles(input, session) };
 }
 
@@ -2167,6 +2179,10 @@ export async function getPatientBundle(
   patientId: string,
 ): Promise<PatientBundle | null> {
   const input = await getStoreForSession(session);
+  return buildPatientBundle(input, session, patientId);
+}
+
+function buildPatientBundle(input: DemoStore, session: SessionContext, patientId: string): PatientBundle | null {
   const patient = patientById(input, patientId);
   if (!patient) return null;
   requireWardReadAccess(session, patient.wardId);
@@ -2192,6 +2208,74 @@ export async function getPatientBundle(
       .filter((activity) => activity.patientId === patientId)
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt)),
   };
+}
+
+async function readPatientPageStore(session: SessionContext, patientId: string) {
+  return session.mode === "live" && hasLiveSupabase()
+    ? loadPatientStoreForRequest(session, patientId)
+    : getStoreForSession(session);
+}
+
+export async function getPatientPageData(session: SessionContext, patientId: string) {
+  const input = await readPatientPageStore(session, patientId);
+  const bundle = buildPatientBundle(input, session, patientId);
+  if (!bundle) return null;
+  const wardIds = visibleWardIds(input, session);
+  return {
+    bundle,
+    profiles: getVisibleProfiles(input, session),
+    taskProfiles: getProfilesForWard(input, bundle.patient.wardId).sort((a, b) => a.name.localeCompare(b.name)),
+    templates: [...input.templates].sort((a, b) => a.title.localeCompare(b.title)),
+    visibleWards: input.wards.filter((ward) => wardIds.includes(ward.id) && ward.isActive !== false)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+type PatientActivityItem = Pick<ActivityLog, "id" | "actorName" | "action" | "createdAt">;
+
+export async function getPatientActivityItems(session: SessionContext, patientId: string): Promise<PatientActivityItem[]> {
+  if (session.mode === "live" && hasLiveSupabase()) {
+    const client = await getLiveClient();
+    const patient = await client.from("patients").select("ward_id").eq("id", patientId).maybeSingle();
+    ensureNoError(patient, "Failed to check patient access");
+    if (!patient.data) return [];
+    requireWardReadAccess(session, patient.data.ward_id);
+    const result = await client.from("activity_logs").select("id, actor_name, action, created_at")
+      .eq("patient_id", patientId).order("created_at", { ascending: false });
+    ensureNoError(result, "Failed to load patient activity");
+    return (result.data ?? []).map((row) => ({
+      id: row.id, actorName: row.actor_name ?? "Unknown user", action: row.action, createdAt: row.created_at,
+    }));
+  }
+  const input = await getStoreForSession(session);
+  const patient = patientById(input, patientId);
+  if (!patient) return [];
+  requireWardReadAccess(session, patient.wardId);
+  return input.activity.filter((row) => row.patientId === patientId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map(({ id, actorName, action, createdAt }) => ({ id, actorName, action, createdAt }));
+}
+
+export async function getPatientDischargeEditorData(session: SessionContext, patientId: string) {
+  requirePatientManager(session);
+  const input = await readPatientPageStore(session, patientId);
+  const patient = patientById(input, patientId);
+  if (!patient || patient.lifecycle !== "active") return null;
+  requireWardWriteAccess(session, patient.wardId);
+  const draft = buildDischargeDraft(input, patientId);
+  if (!draft) return null;
+  if (session.mode === "live" && hasLiveSupabase()) {
+    const client = await getLiveClient();
+    // Prefer the creation event, with the same earliest-event fallback.
+    const base = () => client.from("activity_logs").select("created_at")
+      .eq("patient_id", patientId).order("created_at", { ascending: true }).limit(1);
+    const [created, first] = await Promise.all([base().eq("action", "patient.created"), base()]);
+    ensureNoError(created, "Failed to load admission time");
+    ensureNoError(first, "Failed to load first activity");
+    draft.admitDate = created.data?.[0]?.created_at ?? first.data?.[0]?.created_at ?? null;
+    draft.lengthOfStay = getLengthOfStay(draft.admitDate, draft.dischargeDate);
+  }
+  return { ...draft, patientUpdatedAt: patient.lastUpdate };
 }
 
 export async function getSummaryNotePayloadByPatientId(

@@ -3,7 +3,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, ClipboardList } from "lucide-react";
 import {
-  dischargePatientWithSummaryAction,
   reorderProblemAction,
   saveHandoverAction,
   savePatientDetailAction,
@@ -36,19 +35,13 @@ import {
   TaskCards,
   TextArea,
   TextInput,
-  Timeline,
 } from "@/components/wardflow-ui";
 import { requireAppSession } from "@/lib/auth";
 import { canEditProgressNote } from "@/lib/progress-autosave";
 import { formatDateTime, normalizePatientSexOption, labelForPrecaution, labelForPatientStatus } from "@/lib/utils";
-import {
-  getAssignableProfilesForWard,
-  getDischargeDraft,
-  getPatientBundle,
-  getProfiles,
-  getTaskTemplates,
-  getVisibleWards,
-} from "@/lib/wardflow";
+import { getPatientPageData } from "@/lib/wardflow";
+import { PatientActivityOnDemand, PatientDischargeDraftOnDemand } from "@/components/patient-extras";
+
 
 export default async function PatientPage({
   params,
@@ -57,23 +50,15 @@ export default async function PatientPage({
 }) {
   const session = await requireAppSession();
   const { patientId } = await params;
-  const [bundle, profiles, templates, dischargeDraft, visibleWards] = await Promise.all([
-    getPatientBundle(session, patientId),
-    getProfiles(session),
-    getTaskTemplates(session),
-    getDischargeDraft(session, patientId),
-    getVisibleWards(session),
-  ]);
-
-  if (!bundle) {
+  const data = await getPatientPageData(session, patientId);
+  if (!data) {
     return <EmptyState title="Patient not found" body="Patient is unavailable in your current scope." />;
   }
-
+  const { bundle, profiles, templates, visibleWards, taskProfiles } = data;
   if (bundle.patient.lifecycle === "discharged") {
     redirect(`/discharged/${patientId}`);
   }
 
-  const taskProfiles = await getAssignableProfilesForWard(session, bundle.patient.wardId);
   const defaultTaskOwnerId = taskProfiles.some((profile) => profile.id === session.profile.id)
     ? session.profile.id
     : "";
@@ -340,7 +325,7 @@ export default async function PatientPage({
                   </PatientTransferEditor>
                 ) : null}
 
-                {bundle.patient.lifecycle === "active" && dischargeDraft ? (
+                {bundle.patient.lifecycle === "active" ? (
                   <DischargeSummaryEditor
                     iconOnly
                     compactTrigger
@@ -351,37 +336,7 @@ export default async function PatientPage({
                     headerClassName="items-start"
                     contentClassName="space-y-3"
                   >
-                    <form action={dischargePatientWithSummaryAction} className="space-y-3">
-                      <input type="hidden" name="patientId" value={bundle.patient.id} />
-                      <input type="hidden" name="patientUpdatedAt" value={bundle.patient.lastUpdate} />
-                      <div className="grid gap-3 md:grid-cols-3">
-                        <SnapshotBox label="Admit date" value={formatDateTime(dischargeDraft.admitDate)} />
-                        <SnapshotBox
-                          label="Discharge date"
-                          value={formatDateTime(dischargeDraft.dischargeDate)}
-                        />
-                        <SnapshotBox label="Length of stay" value={dischargeDraft.lengthOfStay || "-"} />
-                      </div>
-                      <Field label="Primary diagnosis">
-                        <TextInput
-                          name="primaryDiagnosis"
-                          defaultValue={dischargeDraft.primaryDiagnosis}
-                          required
-                        />
-                      </Field>
-                      <Field label="Hospital course">
-                        <TextArea name="hospitalCourse" defaultValue={dischargeDraft.hospitalCourse} />
-                      </Field>
-                      <Field label="Plan">
-                        <TextArea name="plan" defaultValue={dischargeDraft.plan} />
-                      </Field>
-                      <Field label="Home medication">
-                        <TextArea name="homeMedication" defaultValue={dischargeDraft.homeMedication} />
-                      </Field>
-                      <SubmitButton pendingLabel="Discharging patient...">
-                        Confirm discharge
-                      </SubmitButton>
-                    </form>
+                    <PatientDischargeDraftOnDemand key={bundle.patient.id} patientId={bundle.patient.id} />
                   </DischargeSummaryEditor>
                 ) : null}
               </div>
@@ -489,17 +444,8 @@ export default async function PatientPage({
       </div>
 
       <GlassPanel title="Activity timeline" compact>
-        <Timeline items={bundle.activity} />
+        <PatientActivityOnDemand key={bundle.patient.id} patientId={bundle.patient.id} />
       </GlassPanel>
-    </div>
-  );
-}
-
-function SnapshotBox({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="panel-subtle rounded-[16px] p-3">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{label}</p>
-      <p className="mt-1.5 text-sm font-semibold text-foreground">{value}</p>
     </div>
   );
 }
