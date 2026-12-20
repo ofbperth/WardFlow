@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { ProgressNoteEditor } from "@/components/progress-note-editor";
-import type { ProgressSaveInput, ProgressSaveResult, ProgressSnapshot } from "@/lib/progress-autosave";
+import { isNewerProgressSnapshot, type ProgressSaveInput, type ProgressSaveResult, type ProgressSnapshot } from "@/lib/progress-autosave";
 import { acknowledgeProgressDraft, progressDraftKey, readProgressDraft, removeProgressDraft, writeProgressDraft } from "@/lib/progress-draft";
 
 const subscribeHydration = () => () => {};
@@ -50,7 +50,8 @@ export function ProgressNoteAutosave({ ownerId, patientId, problemId, initial, r
 
   const acceptRemote = useEffectEvent(() => {
     // Realtime refresh must never replace local typing or advance its base version.
-    if (restored && !sending.current && !request.current && current.current === saved.current.note) {
+    if (restored && !sending.current && !request.current && current.current === saved.current.note
+      && isNewerProgressSnapshot(initial, saved.current)) {
       saved.current = initial;
       current.current = initial.note;
       setValue(initial.note);

@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import { ArrowRightLeft, Check, Copy, LoaderCircle, Pencil, Plus, ShieldAlert, TriangleAlert } from "lucide-react";
 import { EditorDialog } from "@/components/editor-dialog";
+import { PatientDischargeDraftOnDemand } from "@/components/patient-extras";
 import { cn } from "@/lib/utils";
 
 const InlineEditorCloseContext = createContext<(() => void) | null>(null);
@@ -577,8 +578,7 @@ export function AdmitPatientCreator({
 }
 
 export function DischargeSummaryEditor({
-  children,
-  action,
+  patientId,
   iconOnly = false,
   buttonTitle,
   className,
@@ -587,8 +587,7 @@ export function DischargeSummaryEditor({
   headerClassName,
   contentClassName,
 }: {
-  children: React.ReactNode;
-  action: (formData: FormData) => Promise<{ ok: true } | { ok: false; message: string }>;
+  patientId: string;
   iconOnly?: boolean;
   compactTrigger?: boolean;
   buttonTitle?: string;
@@ -600,9 +599,6 @@ export function DischargeSummaryEditor({
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const inFlight = useRef(false);
-  const router = useRouter();
 
   if (!open) {
     return (
@@ -641,41 +637,15 @@ export function DischargeSummaryEditor({
         <button
           type="button"
           disabled={pending}
-          onClick={() => { setOpen(false); setError(""); }}
+          onClick={() => setOpen(false)}
           className="button-secondary rounded-full px-3 py-1.5 text-xs font-semibold"
         >
           Cancel
         </button>
       </div>
-      <form className={contentClassName} onSubmit={async (event) => {
-        event.preventDefault();
-        if (inFlight.current) return;
-        const data = new FormData(event.currentTarget);
-        inFlight.current = true;
-        setPending(true);
-        setError("");
-        try {
-          const result = await action(data);
-          if (result.ok) {
-            router.replace(`/discharged/${data.get("patientId")}?discharge=success`);
-            return;
-          }
-          setError(result.message);
-        } catch {
-          setError("ยังยืนยันการ D/C ไม่สำเร็จ กรุณาตรวจสถานะผู้ป่วยก่อนลองใหม่");
-        }
-        inFlight.current = false;
-        setPending(false);
-      }}>
-        <fieldset disabled={pending} className="space-y-3">
-          {children}
-          {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
-          <button type="submit" disabled={pending} aria-busy={pending}
-            className="button-accent inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-70">
-            {pending ? <><LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> Discharging patient…</> : "Confirm discharge"}
-          </button>
-        </fieldset>
-      </form>
+      <div className={contentClassName}>
+        <PatientDischargeDraftOnDemand patientId={patientId} onPendingChange={setPending} />
+      </div>
     </div>
   );
 }
