@@ -125,7 +125,7 @@ export function ProgressNoteEditor({ id, value, onChange, readOnly = false, onBl
         return false;
       },
     }, attributes: {
-      id: id ?? "", role: "textbox", "aria-label": ariaLabel, "aria-multiline": "true",
+      id: id ?? "", role: "textbox", "aria-label": ariaLabel, "aria-multiline": "true", "aria-readonly": String(readOnly),
       ...(ariaDescribedBy ? { "aria-describedby": ariaDescribedBy } : {}),
       class: "progress-note-input min-h-36 whitespace-pre-wrap break-words px-3 py-3 text-sm leading-7 outline-none [&_h3]:text-lg [&_h3]:font-bold [&_h3]:leading-8 [&_ul]:list-disc [&_ul]:pl-5 [&_ul_ul]:list-[circle]",
     } },

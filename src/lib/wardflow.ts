@@ -2013,6 +2013,7 @@ export async function getDischargedDirectory(
     .filter((patient) =>
       query
         ? patient.displayName.toLowerCase().includes(query) ||
+          patient.hospitalNumber?.toLowerCase().includes(query) ||
           patient.diagnosis.toLowerCase().includes(query) ||
           patient.bed.toLowerCase().includes(query)
         : true,
@@ -3171,6 +3172,7 @@ export async function savePatient(formData: FormData, session: SessionContext): 
     if (parsed.id) {
       const existing = patientById(store, parsed.id);
       if (!existing) throw new Error("Patient not found");
+      if (existing.lifecycle !== "active") throw new Error("Patient is discharged");
       assertNoConflict(parsed.updatedAt, existing.lastUpdate, "patient");
 
       const before = structuredClone(existing);
@@ -3247,6 +3249,7 @@ export async function savePatient(formData: FormData, session: SessionContext): 
       throw new Error("Patient not found");
     }
 
+    if (existing.lifecycle !== "active") throw new Error("Patient is discharged");
     requireWardWriteAccess(session, existing.ward_id);
     assertNoConflict(parsed.updatedAt, existing.updated_at, "patient");
 
@@ -3586,6 +3589,7 @@ export async function dischargePatient(patientId: string, session: SessionContex
     await ensureDemoStoreLoaded();
     const patient = patientById(store, patientId);
     if (!patient) throw new Error("Patient not found");
+    if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
     requireWardWriteAccess(session, patient.wardId);
 
     const before = structuredClone(patient);
@@ -3610,6 +3614,7 @@ export async function dischargePatient(patientId: string, session: SessionContex
   const supabase = await getLiveClient();
   const patient = await fetchLivePatient(supabase, patientId);
   if (!patient) throw new Error("Patient not found");
+  if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
   requireWardWriteAccess(session, patient.ward_id);
 
   const dischargeTimestamp = now();
@@ -3658,6 +3663,7 @@ export async function dischargePatientWithSummary(formData: FormData, session: S
     await ensureDemoStoreLoaded();
     const patient = patientById(store, parsed.patientId);
     if (!patient) throw new Error("Patient not found");
+    if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
     requireWardWriteAccess(session, patient.wardId);
     assertNoConflict(parsed.patientUpdatedAt, patient.lastUpdate, "patient");
 
@@ -3699,6 +3705,7 @@ export async function dischargePatientWithSummary(formData: FormData, session: S
   const supabase = await getLiveClient();
   const patient = await fetchLivePatient(supabase, parsed.patientId);
   if (!patient) throw new Error("Patient not found");
+  if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
   requireWardWriteAccess(session, patient.ward_id);
   assertNoConflict(parsed.patientUpdatedAt, patient.updated_at, "patient");
 
@@ -3797,6 +3804,7 @@ export async function saveProblemMaster(formData: FormData, session: SessionCont
     await ensureDemoStoreLoaded();
     const patient = patientById(store, parsed.patientId);
     if (!patient) throw new Error("Patient not found");
+    if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
     requireWardWriteAccess(session, patient.wardId);
 
     if (parsed.id) {
@@ -3872,6 +3880,7 @@ export async function saveProblemMaster(formData: FormData, session: SessionCont
   const supabase = await getLiveClient();
   const patient = await fetchLivePatient(supabase, parsed.patientId);
   if (!patient) throw new Error("Patient not found");
+  if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
   requireWardWriteAccess(session, patient.ward_id);
 
   if (parsed.id) {
@@ -4062,6 +4071,7 @@ export async function moveProblem(
   requireClinicalEditor(session);
   const bundle = await getPatientBundle(session, patientId);
   if (!bundle) return;
+  if (bundle.patient.lifecycle !== "active") throw new Error("Patient is discharged");
 
   const currentIndex = bundle.problems.findIndex((problem) => problem.id === problemId);
   const swapIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
@@ -4181,6 +4191,7 @@ export async function saveTask(formData: FormData, session: SessionContext) {
     await ensureDemoStoreLoaded();
     const patient = patientById(store, parsed.patientId);
     if (!patient) throw new Error("Patient not found");
+    if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
     requireTaskWorkflowWriteAccess(session, patient.wardId);
   if (
       parsed.problemId &&
@@ -4198,7 +4209,7 @@ export async function saveTask(formData: FormData, session: SessionContext) {
 
     if (parsed.id) {
       const existing = store.tasks.find((entry) => entry.id === parsed.id);
-      if (!existing) throw new Error("Task not found");
+      if (!existing || existing.patientId !== parsed.patientId) throw new Error("Task not found");
       assertNoConflict(parsed.updatedAt, existing.updatedAt, "task");
 
       const before = structuredClone(existing);
@@ -4255,6 +4266,7 @@ export async function saveTask(formData: FormData, session: SessionContext) {
   const supabase = await getLiveClient();
   const patient = await fetchLivePatient(supabase, parsed.patientId);
   if (!patient) throw new Error("Patient not found");
+  if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
   requireTaskWorkflowWriteAccess(session, patient.ward_id);
   if (parsed.problemId) {
     const linkedProblem = await fetchLiveProblem(supabase, parsed.problemId);
@@ -4269,7 +4281,7 @@ export async function saveTask(formData: FormData, session: SessionContext) {
 
   if (parsed.id) {
     const existing = await fetchLiveTask(supabase, parsed.id);
-    if (!existing) throw new Error("Task not found");
+    if (!existing || existing.patient_id !== parsed.patientId) throw new Error("Task not found");
     assertNoConflict(parsed.updatedAt, existing.updated_at, "task");
 
     const fullTaskUpdatePayload = {
@@ -4408,9 +4420,10 @@ export async function updateTaskStatus(
     await ensureDemoStoreLoaded();
     const patient = patientById(store, patientId);
     if (!patient) throw new Error("Patient not found");
+    if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
     requireTaskWorkflowWriteAccess(session, patient.wardId);
     const task = store.tasks.find((entry) => entry.id === taskId);
-    if (!task) throw new Error("Task not found");
+    if (!task || task.patientId !== patientId) throw new Error("Task not found");
     if (normalizeTaskStatus(status, task.type) !== status) throw new Error("This status is not allowed for this ward work type");
     assertNoConflict(expectedUpdatedAt, task.updatedAt, "task");
 
@@ -4432,10 +4445,11 @@ export async function updateTaskStatus(
   const supabase = await getLiveClient();
   const patient = await fetchLivePatient(supabase, patientId);
   if (!patient) throw new Error("Patient not found");
+  if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
   requireTaskWorkflowWriteAccess(session, patient.ward_id);
 
   const task = await fetchLiveTask(supabase, taskId);
-  if (!task) throw new Error("Task not found");
+  if (!task || task.patient_id !== patientId) throw new Error("Task not found");
   if (normalizeTaskStatus(status, task.type) !== status) throw new Error("This status is not allowed for this ward work type");
   assertNoConflict(expectedUpdatedAt, task.updated_at, "task");
 
@@ -4481,6 +4495,7 @@ export async function saveTaskUpdate(formData: FormData, session: SessionContext
     if (!task) throw new Error("Task not found");
     const patient = patientById(store, task.patientId);
     if (!patient) throw new Error("Patient not found");
+    if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
     requireTaskWorkflowWriteAccess(session, patient.wardId);
 
     store.taskUpdates.unshift({
@@ -4505,6 +4520,7 @@ export async function saveTaskUpdate(formData: FormData, session: SessionContext
   if (!task) throw new Error("Task not found");
   const patient = await fetchLivePatient(supabase, task.patient_id);
   if (!patient) throw new Error("Patient not found");
+  if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
   requireTaskWorkflowWriteAccess(session, patient.ward_id);
 
   ensureNoError(
@@ -4710,6 +4726,7 @@ export async function saveHandover(formData: FormData, session: SessionContext) 
     await ensureDemoStoreLoaded();
     const patient = patientById(store, parsed.patientId);
     if (!patient) throw new Error("Patient not found");
+    if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
     requireWardWriteAccess(session, patient.wardId);
 
     const existing = store.handovers.find((handover) => handover.patientId === parsed.patientId);
@@ -4757,6 +4774,7 @@ export async function saveHandover(formData: FormData, session: SessionContext) 
   const supabase = await getLiveClient();
   const patient = await fetchLivePatient(supabase, parsed.patientId);
   if (!patient) throw new Error("Patient not found");
+  if (patient.lifecycle !== "active") throw new Error("Patient is discharged");
   requireWardWriteAccess(session, patient.ward_id);
 
   const existing = await fetchLiveHandover(supabase, parsed.patientId);

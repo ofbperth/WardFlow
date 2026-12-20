@@ -47,7 +47,7 @@ export default async function DischargedPage({
               </SelectBox>
             </Field>
             <Field label="Patient search">
-              <TextInput name="q" defaultValue={q ?? ""} placeholder="Name, diagnosis, or bed" />
+              <TextInput name="q" defaultValue={q ?? ""} placeholder="HN, name, diagnosis, or bed" />
             </Field>
             <div className="flex items-end">
               <SubmitButton>Apply filters</SubmitButton>

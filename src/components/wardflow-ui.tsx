@@ -1141,6 +1141,7 @@ export function DischargedPatientList({
                   {ward?.name ?? "-"} | Bed {patient.bed}
                 </p>
                 <h3 className="mt-1 text-lg font-semibold text-foreground">{patient.displayName}</h3>
+                <p className="mt-1 text-sm font-semibold tabular-nums">HN {patient.hospitalNumber?.trim() || "ยังไม่ระบุ"}</p>
                 <p className="mt-1 text-sm text-muted">{patient.diagnosis}</p>
               </div>
               <div className="text-right text-xs text-muted">

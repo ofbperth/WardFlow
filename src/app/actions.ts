@@ -243,11 +243,15 @@ export async function dischargePatientAction(formData: FormData) {
   await dischargePatient(String(formData.get("patientId")), session);
 }
 
-export async function dischargePatientWithSummaryAction(formData: FormData) {
-  const session = await requireAppSession();
-  const patientId = String(formData.get("patientId"));
-  await dischargePatientWithSummary(formData, session);
-  redirect(`/discharged/${patientId}`);
+export async function dischargePatientWithSummaryAction(formData: FormData): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    const session = await getCurrentSessionContext();
+    if (!session) return { ok: false, message: "Session หมดอายุ กรุณาเข้าสู่ระบบใหม่" };
+    await dischargePatientWithSummary(formData, session);
+    return { ok: true };
+  } catch {
+    return { ok: false, message: "ยังยืนยันการ D/C ไม่สำเร็จ กรุณาตรวจสถานะผู้ป่วยก่อนลองใหม่" };
+  }
 }
 
 export async function hardDeletePatientAction(formData: FormData) {
