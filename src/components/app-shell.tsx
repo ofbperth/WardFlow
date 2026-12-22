@@ -35,6 +35,7 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const activeDockIndex = navItems.findIndex((item) => pathname.startsWith(item.href));
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const menuRegionRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -239,26 +240,29 @@ export function AppShell({
         </div>
 
         <div className="mobile-bottom-dock sticky bottom-0 z-30 mt-2 px-1 pb-[calc(0.35rem+env(safe-area-inset-bottom))] pt-1.5 lg:hidden">
-          <nav className="app-panel mx-auto flex min-h-[var(--mobile-bottom-nav-height)] w-full max-w-[760px] items-center justify-between px-1 py-1 ">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = pathname.startsWith(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                    aria-current={active ? "page" : undefined}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={cn(
-                    "nav-chip flex min-h-[2.55rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-[14px] px-1 py-1 text-[10px] font-semibold",
-                    active && "nav-chip-active",
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                  {item.mobileLabel}
-                </Link>
-              );
-            })}
+          <nav aria-label="Bottom navigation" className="mobile-dock-panel mx-auto w-full max-w-[760px]">
+            <div
+              className="mobile-dock-tracks"
+              data-has-active={activeDockIndex >= 0}
+              style={{ "--dock-active-index": Math.max(activeDockIndex, 0) } as React.CSSProperties}
+            >
+              <span className="mobile-dock-indicator" aria-hidden="true" />
+              {navItems.map((item, index) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={index === activeDockIndex ? "page" : undefined}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="mobile-dock-item"
+                  >
+                    <Icon aria-hidden="true" />
+                    <span>{item.mobileLabel}</span>
+                  </Link>
+                );
+              })}
+            </div>
           </nav>
         </div>
       </div>
