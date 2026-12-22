@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { Archive } from "lucide-react";
 import { savePatientWardAction } from "@/app/actions";
 import { AppFeedbackToast } from "@/components/app-feedback-toast";
 import { AdmitPatientCreator } from "@/components/form-feedback";
@@ -66,20 +64,7 @@ export default async function WardsPage({
         ]}
       />
 
-      <PageHeader
-        compact
-        title="Ward overview"
-        action={
-          <Link
-            href="/discharged"
-            aria-label="Open discharged patients"
-            title="Open discharged patients"
-            className="button-secondary inline-flex h-10 w-10 items-center justify-center rounded-full text-[color:var(--color-accent-strong)]"
-          >
-            <Archive className="h-4 w-4" />
-          </Link>
-        }
-      />
+      <PageHeader compact title="Ward overview" />
 
       {session.profile.role === "resident" && session.profile.residentWardIds.length === 0 ? (
         <SetupNotice title="Resident ward assignment required" body="Ask an admin to assign one or more Wards before patient and ward work lists can be shown." />
