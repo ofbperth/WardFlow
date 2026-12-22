@@ -2,16 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   Archive,
+  Check,
   ClipboardList,
   LayoutGrid,
   LogOut,
-  Menu,
   Shield,
-  X,
 } from "lucide-react";
 import { logoutAction } from "@/app/actions";
 import { clearProgressDrafts, hasProgressDrafts } from "@/lib/progress-draft";
@@ -37,6 +36,42 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const menuRegionRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const accountInitials = profile.name.trim().split(/\s+/).slice(0, 2)
+    .map((part) => Array.from(part)[0] ?? "").join("").toUpperCase();
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    function handleOutsidePress(event: PointerEvent) {
+      if (event.target instanceof Node && !menuRegionRef.current?.contains(event.target)) {
+        setMobileMenuOpen(false);
+      }
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+        menuTriggerRef.current?.focus();
+      }
+    }
+
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    function handleDesktopChange(event: MediaQueryListEvent) {
+      if (event.matches) setMobileMenuOpen(false);
+    }
+
+    document.addEventListener("pointerdown", handleOutsidePress);
+    document.addEventListener("keydown", handleEscape);
+    desktop.addEventListener("change", handleDesktopChange);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePress);
+      document.removeEventListener("keydown", handleEscape);
+      desktop.removeEventListener("change", handleDesktopChange);
+    };
+  }, [mobileMenuOpen]);
+
   function prepareLogout(event: React.FormEvent<HTMLFormElement>) {
     if ((hasProgressDrafts() || hasUnderlyingDrafts()) && !window.confirm("มีข้อความที่ยังไม่บันทึก การออกจากระบบจะลบ draft ในแท็บนี้ ต้องการออกจากระบบหรือไม่?")) {
       event.preventDefault();
@@ -49,7 +84,7 @@ export function AppShell({
   return (
     <div className="page-shell app-canvas md:pb-8">
       <div className="app-shell-frame flex min-h-[calc(100vh-1.5rem)] flex-col gap-3 md:min-h-[calc(100vh-2.5rem)] md:gap-4">
-        <header className="app-panel px-3 py-3 md:px-5 md:py-4">
+        <header className="app-panel relative z-40 px-3 py-3 md:px-5 md:py-4 lg:z-auto">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <WardFlowLogo className="h-12 w-12 shrink-0 rounded-[18px]" sizes="48px" />
@@ -74,76 +109,88 @@ export function AppShell({
               </form>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((open) => !open)}
-              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-              className="button-secondary inline-flex h-10 w-10 items-center justify-center rounded-full lg:hidden"
-            >
-              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
+            <div ref={menuRegionRef} className="mobile-menu-anchor relative shrink-0 lg:hidden" data-open={mobileMenuOpen}>
+              <button
+                ref={menuTriggerRef}
+                type="button"
+                onClick={() => setMobileMenuOpen((open) => !open)}
+                aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+                aria-expanded={mobileMenuOpen}
+                aria-controls="mobile-account-menu"
+                className="mobile-menu-trigger button-secondary icon-control relative z-10"
+              >
+                <span className="mobile-menu-icon" aria-hidden="true"><span /><span /><span /></span>
+              </button>
+
+              <div id="mobile-account-menu" className="mobile-menu-panel" inert={!mobileMenuOpen}>
+                <div className="mobile-menu-content">
+                  <div className="flex min-w-0 items-center gap-2.5 px-2 py-2.5">
+                    <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent">
+                      {accountInitials}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-semibold text-foreground">{profile.name}</p>
+                      <p className="text-xs text-muted">{labelForRole(profile.role)}</p>
+                    </div>
+                  </div>
+
+                  <nav aria-label="Mobile navigation" className="grid gap-1 border-y border-surface-border py-1.5">
+                    {navItems.map((item) => {
+                      const Icon = item.icon;
+                      const active = pathname.startsWith(item.href);
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          aria-current={active ? "page" : undefined}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className={cn(
+                            "nav-chip flex min-h-11 items-center justify-between gap-2 rounded-[14px] px-2.5 text-sm font-semibold",
+                            active && "nav-chip-active",
+                          )}
+                        >
+                          <span className="flex items-center gap-3">
+                            <Icon className="h-4 w-4" />
+                            {item.label}
+                          </span>
+                          {active && <Check className="h-4 w-4" aria-hidden="true" />}
+                        </Link>
+                      );
+                    })}
+
+                    {profile.role === "admin" ? (
+                      <Link
+                        href="/admin/wards"
+                        aria-current={pathname.startsWith("/admin") ? "page" : undefined}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={cn(
+                          "nav-chip flex min-h-11 items-center justify-between gap-2 rounded-[14px] px-2.5 text-sm font-semibold",
+                          pathname.startsWith("/admin") && "nav-chip-active",
+                        )}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Shield className="h-4 w-4" />
+                          Admin
+                        </span>
+                        {pathname.startsWith("/admin") && <Check className="h-4 w-4" aria-hidden="true" />}
+                      </Link>
+                    ) : null}
+                  </nav>
+
+                  <form action={logoutAction} onSubmit={prepareLogout} className="mt-1.5">
+                    <PendingSubmitButton
+                      pendingLabel="Signing out..."
+                      className="button-danger flex min-h-11 w-full items-center justify-start gap-3 rounded-[14px] px-2.5 text-sm font-semibold shadow-none"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Log out
+                    </PendingSubmitButton>
+                  </form>
+                </div>
+              </div>
+            </div>
           </div>
         </header>
-
-        {mobileMenuOpen ? (
-          <div className="app-panel space-y-3 p-3 lg:hidden">
-            <div className="panel-accent rounded-[18px] px-3 py-2.5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[color:var(--color-ink-2)]">
-                Account
-              </p>
-              <p className="mt-1 text-sm font-semibold text-foreground">{profile.name}</p>
-              <p className="text-sm text-[color:var(--color-ink-2)]">{labelForRole(profile.role)}</p>
-            </div>
-
-            <div className="grid gap-2">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = pathname.startsWith(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={cn(
-                      "nav-chip flex items-center justify-between gap-3 rounded-[16px] px-3 py-2.5 text-sm font-semibold",
-                      active && "nav-chip-active",
-                    )}
-                  >
-                    <span className="flex items-center gap-3">
-                      <Icon className="h-4 w-4" />
-                      {item.label}
-                    </span>
-                  </Link>
-                );
-              })}
-
-              {profile.role === "admin" ? (
-                <Link
-                  href="/admin/wards"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={cn(
-                    "nav-chip flex items-center gap-3 rounded-[16px] px-3 py-2.5 text-sm font-semibold",
-                    pathname.startsWith("/admin") && "nav-chip-active",
-                  )}
-                >
-                  <Shield className="h-4 w-4" />
-                  Admin
-                </Link>
-              ) : null}
-
-              <form action={logoutAction} onSubmit={prepareLogout}>
-                <PendingSubmitButton
-                  pendingLabel="Signing out..."
-                  className="button-danger flex w-full justify-center shadow-none"
-                >
-                  <LogOut className="h-4 w-4" />
-                  Log out
-                </PendingSubmitButton>
-              </form>
-            </div>
-          </div>
-        ) : null}
 
         <div className="grid flex-1 gap-3 lg:grid-cols-[208px_minmax(0,1fr)] lg:gap-4">
           <aside className="hidden lg:block">
